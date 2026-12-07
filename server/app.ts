@@ -12,7 +12,7 @@ import {
   mapOccurrence,
   updateCollaboratorProfile,
   updateOccurrenceRecord,
-} from './db.ts';
+} from './db.js';
 import {
   clearSessionCookie,
   createSession,
@@ -23,7 +23,7 @@ import {
   setSessionCookie,
   verifyPassword,
   type AuthenticatedRequest,
-} from './auth.ts';
+} from './auth.js';
 import {
   checkPasswordStrength,
   getAllowedOccurrenceDateBounds,
@@ -34,7 +34,7 @@ import {
   isValidRegistrationNumber,
   isValidUsername,
   onlyDigits,
-} from '../shared/validation.ts';
+} from '../shared/validation.js';
 
 export const app = express();
 

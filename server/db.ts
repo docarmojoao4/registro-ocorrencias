@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
-import type { Collaborator, Occurrence, OccurrenceType } from '../shared/types.ts';
+import type { Collaborator, Occurrence, OccurrenceType } from '../shared/types.js';
 
 export interface CollaboratorRow {
   id: number;

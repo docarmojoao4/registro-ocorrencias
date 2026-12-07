@@ -1,4 +1,4 @@
-import type { OccurrenceType } from './types.ts';
+import type { OccurrenceType } from './types.js';
 
 export interface PasswordChecks {
   minLength: boolean;

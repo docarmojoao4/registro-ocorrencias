@@ -5,8 +5,8 @@ import {
   deleteSessionRecord,
   findCollaboratorBySessionToken,
   mapCollaborator,
-} from './db.ts';
-import type { Collaborator } from '../shared/types.ts';
+} from './db.js';
+import type { Collaborator } from '../shared/types.js';
 
 export const SESSION_COOKIE_NAME = 'ocorrencias_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
