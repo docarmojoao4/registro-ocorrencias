@@ -5,7 +5,12 @@ import {
   type Collaborator,
   type Occurrence,
 } from '../../shared/types.ts';
-import { formatDateBR, formatDateTimeBR, toLocalDateString } from '../../shared/validation.ts';
+import {
+  formatDateBR,
+  formatDateTimeBR,
+  formatMonthYearPT,
+  toLocalMonthString,
+} from '../../shared/validation.ts';
 
 function formatOccurrenceType(occ: Occurrence): string {
   if (occ.type === 'outros' && occ.otherTypeDetail) {
@@ -17,8 +22,10 @@ function formatOccurrenceType(occ: Occurrence): string {
 export function generateOccurrencesPdf(
   collaborator: Collaborator,
   occurrences: Occurrence[],
-  mode: 'download' | 'print' = 'download'
+  mode: 'download' | 'print' = 'download',
+  monthKey = toLocalMonthString(new Date())
 ): void {
+  const monthLabel = formatMonthYearPT(monthKey);
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -41,7 +48,7 @@ export function generateOccurrencesPdf(
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.text('Documento para conferência e assinatura', marginX, 18.5);
+  doc.text(`Folha Mensal • ${monthLabel}`, marginX, 18.5);
 
   const emittedAt = formatDateTimeBR(new Date().toISOString());
   doc.text(`Emitido em: ${emittedAt}`, pageWidth - marginX, 18.5, { align: 'right' });
@@ -93,7 +100,11 @@ export function generateOccurrencesPdf(
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text(`Ocorrências Registradas (${occurrences.length})`, marginX, tableTitleY);
+  doc.text(
+    `Ocorrências Registradas — ${monthLabel} (${occurrences.length})`,
+    marginX,
+    tableTitleY
+  );
 
   // Sort chronologically ascending for a clean printed report (or keep most recent first? Ascending is standard for printed logs, let's sort by occurrence_date ASC, registered_at ASC)
   const sorted = [...occurrences].sort((a, b) => {
@@ -111,7 +122,7 @@ export function generateOccurrencesPdf(
           occ.description,
           formatDateTimeBR(occ.registeredAt),
         ])
-      : [['—', '—', 'Nenhuma ocorrência registrada.', '—']];
+      : [['—', '—', `Nenhuma ocorrência registrada em ${monthLabel}.`, '—']];
 
   autoTable(doc, {
     startY: tableTitleY + 3,
@@ -205,8 +216,7 @@ export function generateOccurrencesPdf(
     );
   }
 
-  const dateStamp = toLocalDateString(new Date());
-  const fileName = `ocorrencias-${collaborator.registrationNumber}-${dateStamp}.pdf`;
+  const fileName = `ocorrencias-${collaborator.registrationNumber}-${monthKey}.pdf`;
 
   if (mode === 'print') {
     doc.autoPrint();

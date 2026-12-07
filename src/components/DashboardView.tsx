@@ -1,8 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowDownWideNarrow,
+  ArrowUpDown,
+  ArrowUpNarrowWide,
   Briefcase,
   Building2,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Clock,
   FileDown,
@@ -23,7 +28,13 @@ import {
   type OccurrenceType,
   type UpdateProfilePayload,
 } from '../../shared/types.ts';
-import { formatDateBR, formatDateTimeBR } from '../../shared/validation.ts';
+import {
+  formatDateBR,
+  formatDateTimeBR,
+  formatMonthYearPT,
+  shiftMonth,
+  toLocalMonthString,
+} from '../../shared/validation.ts';
 import { generateOccurrencesPdf } from '../lib/pdf.ts';
 import { OccurrenceModal } from './OccurrenceModal.tsx';
 import { ProfileModal } from './ProfileModal.tsx';
@@ -38,6 +49,8 @@ interface DashboardViewProps {
   onUpdateProfile: (payload: UpdateProfilePayload) => Promise<void>;
   onLogout: () => Promise<void>;
 }
+
+type DateSortOrder = 'none' | 'newest' | 'oldest';
 
 const TYPE_BADGE_STYLES: Record<OccurrenceType, string> = {
   atraso: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -56,6 +69,9 @@ export function DashboardView({
   onUpdateProfile,
   onLogout,
 }: DashboardViewProps) {
+  const currentMonth = toLocalMonthString(new Date());
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
+  const [dateSort, setDateSort] = useState<DateSortOrder>('none');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingOccurrence, setEditingOccurrence] = useState<Occurrence | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -63,9 +79,16 @@ export function DashboardView({
   const [searchTerm, setSearchTerm] = useState('');
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
+  const selectedMonthLabel = formatMonthYearPT(selectedMonth);
+
+  // Occurrences belonging strictly to the selected monthly sheet
+  const monthlyOccurrences = useMemo(() => {
+    return occurrences.filter((occ) => occ.occurrenceDate.startsWith(selectedMonth));
+  }, [occurrences, selectedMonth]);
+
   const filteredOccurrences = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return occurrences.filter((occ) => {
+    const filtered = monthlyOccurrences.filter((occ) => {
       if (filterType !== 'todos' && occ.type !== filterType) return false;
       if (!q) return true;
       const typeLabel = OCCURRENCE_TYPE_LABELS[occ.type].toLowerCase();
@@ -76,7 +99,36 @@ export function DashboardView({
         formatDateBR(occ.occurrenceDate).includes(q)
       );
     });
-  }, [occurrences, filterType, searchTerm]);
+
+    if (dateSort === 'newest') {
+      return [...filtered].sort((a, b) => {
+        if (a.occurrenceDate !== b.occurrenceDate) {
+          return b.occurrenceDate.localeCompare(a.occurrenceDate);
+        }
+        return b.registeredAt.localeCompare(a.registeredAt);
+      });
+    }
+
+    if (dateSort === 'oldest') {
+      return [...filtered].sort((a, b) => {
+        if (a.occurrenceDate !== b.occurrenceDate) {
+          return a.occurrenceDate.localeCompare(b.occurrenceDate);
+        }
+        return a.registeredAt.localeCompare(b.registeredAt);
+      });
+    }
+
+    // Default (date sort disabled): order by registration timestamp (most recently registered first)
+    return [...filtered].sort((a, b) => b.registeredAt.localeCompare(a.registeredAt));
+  }, [monthlyOccurrences, filterType, searchTerm, dateSort]);
+
+  function cycleDateSort() {
+    setDateSort((prev) => {
+      if (prev === 'none') return 'newest';
+      if (prev === 'newest') return 'oldest';
+      return 'none';
+    });
+  }
 
   async function handleSaveOccurrence(
     payload: CreateOccurrencePayload,
@@ -86,6 +138,11 @@ export function DashboardView({
       await onUpdateOccurrence(editingId, payload);
     } else {
       await onCreateOccurrence(payload);
+    }
+    // Switch to the occurrence's month if it falls in a different month (e.g., cross-month ±7 day window)
+    const occMonth = payload.occurrenceDate.slice(0, 7);
+    if (occMonth && occMonth !== selectedMonth) {
+      setSelectedMonth(occMonth);
     }
   }
 
@@ -111,6 +168,13 @@ export function DashboardView({
     setEditingOccurrence(occ);
     setModalOpen(true);
   }
+
+  const dateSortLabel =
+    dateSort === 'newest'
+      ? 'Data: Mais recente'
+      : dateSort === 'oldest'
+        ? 'Data: Mais antigo'
+        : 'Ordenar por data';
 
   return (
     <div className="min-h-dvh bg-slate-50 flex flex-col pb-24 sm:pb-10">
@@ -185,16 +249,32 @@ export function DashboardView({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => generateOccurrencesPdf(collaborator, occurrences, 'download')}
+                onClick={() =>
+                  generateOccurrencesPdf(
+                    collaborator,
+                    monthlyOccurrences,
+                    'download',
+                    selectedMonth
+                  )
+                }
                 className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold shadow-2xs transition cursor-pointer"
+                title={`Baixar folha de ${selectedMonthLabel}`}
               >
                 <FileDown className="w-4 h-4 text-[#0f4c81]" />
                 Baixar PDF
               </button>
               <button
                 type="button"
-                onClick={() => generateOccurrencesPdf(collaborator, occurrences, 'print')}
+                onClick={() =>
+                  generateOccurrencesPdf(
+                    collaborator,
+                    monthlyOccurrences,
+                    'print',
+                    selectedMonth
+                  )
+                }
                 className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold shadow-2xs transition cursor-pointer"
+                title={`Imprimir folha de ${selectedMonthLabel}`}
               >
                 <Printer className="w-4 h-4 text-[#0f4c81]" />
                 Imprimir
@@ -211,20 +291,43 @@ export function DashboardView({
           </div>
         </section>
 
-        {/* Filters */}
-        <section className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por descrição, tipo ou data..."
-              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-slate-200 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/15 outline-none text-sm transition"
-            />
+        {/* Filters & Date Sort */}
+        <section className="space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar por descrição, tipo ou data..."
+                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-slate-200 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/15 outline-none text-sm transition"
+              />
+            </div>
+
+            {/* 3-state Date Sort button: none -> newest -> oldest -> none */}
+            <button
+              type="button"
+              onClick={cycleDateSort}
+              className={`inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium border transition whitespace-nowrap cursor-pointer ${
+                dateSort !== 'none'
+                  ? 'bg-[#0f4c81] text-white border-[#0f4c81] shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+              title="Clique para alternar: Mais recente → Mais antigo → Desativado"
+            >
+              {dateSort === 'newest' ? (
+                <ArrowDownWideNarrow className="w-4 h-4 shrink-0" />
+              ) : dateSort === 'oldest' ? (
+                <ArrowUpNarrowWide className="w-4 h-4 shrink-0" />
+              ) : (
+                <ArrowUpDown className="w-4 h-4 shrink-0 text-slate-400" />
+              )}
+              <span>{dateSortLabel}</span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
             {(['todos', 'atraso', 'ausencia', 'curso_externo', 'outros'] as const).map(
               (item) => {
                 const active = filterType === item;
@@ -251,10 +354,47 @@ export function DashboardView({
 
         {/* Occurrences list / table */}
         <section className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="font-semibold text-slate-800 text-sm sm:text-base">
-              Minhas Ocorrências
-            </h3>
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-semibold text-slate-800 text-sm sm:text-base">
+                Minhas Ocorrências
+              </h3>
+              <span className="text-slate-300 hidden sm:inline">•</span>
+              {/* Month selector / indicator right next to "Minhas Ocorrências" */}
+              <div className="inline-flex items-center gap-1 bg-sky-50 border border-sky-200/80 rounded-xl px-1.5 py-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
+                  className="p-1 rounded-lg text-[#0f4c81] hover:bg-sky-100 transition cursor-pointer"
+                  aria-label="Mês anterior"
+                  title="Mês anterior"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs sm:text-sm font-semibold text-[#0f4c81] px-1.5 whitespace-nowrap">
+                  {selectedMonthLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
+                  className="p-1 rounded-lg text-[#0f4c81] hover:bg-sky-100 transition cursor-pointer"
+                  aria-label="Próximo mês"
+                  title="Próximo mês"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              {selectedMonth !== currentMonth && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMonth(currentMonth)}
+                  className="text-xs font-medium text-[#0f4c81] hover:underline cursor-pointer"
+                >
+                  Voltar ao mês atual
+                </button>
+              )}
+            </div>
+
             <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
               {filteredOccurrences.length}{' '}
               {filteredOccurrences.length === 1 ? 'registro' : 'registros'}
@@ -272,17 +412,17 @@ export function DashboardView({
               </div>
               <div>
                 <p className="font-semibold text-slate-800">
-                  {occurrences.length === 0
-                    ? 'Nenhuma ocorrência registrada ainda'
+                  {monthlyOccurrences.length === 0
+                    ? `Nenhuma ocorrência registrada em ${selectedMonthLabel}`
                     : 'Nenhuma ocorrência encontrada com os filtros atuais'}
                 </p>
                 <p className="text-sm text-slate-500 mt-1">
-                  {occurrences.length === 0
-                    ? 'Toque em "Nova Ocorrência" para fazer seu primeiro registro.'
+                  {monthlyOccurrences.length === 0
+                    ? 'Cada folha é mensal. Toque em "Nova Ocorrência" para registrar uma ocorrência.'
                     : 'Tente limpar a busca ou selecionar outro tipo.'}
                 </p>
               </div>
-              {occurrences.length === 0 && (
+              {monthlyOccurrences.length === 0 && (
                 <button
                   type="button"
                   onClick={openNewModal}
@@ -300,7 +440,27 @@ export function DashboardView({
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      <th className="py-3 px-4 whitespace-nowrap">Data da Ocorrência</th>
+                      <th className="py-3 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={cycleDateSort}
+                          className={`inline-flex items-center gap-1.5 uppercase tracking-wider font-semibold cursor-pointer transition ${
+                            dateSort !== 'none'
+                              ? 'text-[#0f4c81]'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                          title="Clique para alternar: Mais recente → Mais antigo → Desativado"
+                        >
+                          <span>Data da Ocorrência</span>
+                          {dateSort === 'newest' ? (
+                            <ArrowDownWideNarrow className="w-3.5 h-3.5" />
+                          ) : dateSort === 'oldest' ? (
+                            <ArrowUpNarrowWide className="w-3.5 h-3.5" />
+                          ) : (
+                            <ArrowUpDown className="w-3.5 h-3.5 opacity-60" />
+                          )}
+                        </button>
+                      </th>
                       <th className="py-3 px-4 whitespace-nowrap">Tipo</th>
                       <th className="py-3 px-4">Descrição</th>
                       <th className="py-3 px-4 whitespace-nowrap">Data e Hora de Registro</th>
