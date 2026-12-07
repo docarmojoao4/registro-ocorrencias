@@ -12,6 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "cookie-parser": "^1.4.7",
     "express": "^5.1.0",
     "jspdf": "^3.0.1",
