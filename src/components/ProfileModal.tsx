@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
 import type { Collaborator, UpdateProfilePayload } from '../../shared/types.ts';
 import { formatCpf, isValidEmail } from '../../shared/validation.ts';
@@ -21,8 +21,11 @@ export function ProfileModal({
   const [role, setRole] = useState(collaborator.role);
   const [email, setEmail] = useState(collaborator.email);
   const [error, setError] = useState<string | null>(null);
+  const [missingFields, setMissingFields] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  const alertRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -31,30 +34,86 @@ export function ProfileModal({
     setRole(collaborator.role);
     setEmail(collaborator.email);
     setError(null);
+    setMissingFields([]);
+    setFieldErrors({});
     setSaved(false);
   }, [open, collaborator]);
 
   if (!open) return null;
 
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function inputClass(field: string) {
+    const hasError = Boolean(fieldErrors[field]);
+    return `w-full px-3.5 py-2.5 rounded-xl border outline-none transition ${
+      hasError
+        ? 'border-red-500 bg-red-50/40 text-red-700 placeholder:text-red-400 focus:border-red-600 focus:ring-2 focus:ring-red-500/20'
+        : 'border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20'
+    }`;
+  }
+
+  function labelClass(field: string) {
+    return `block text-sm font-medium mb-1 ${
+      fieldErrors[field] ? 'text-red-600' : 'text-slate-700'
+    }`;
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setMissingFields([]);
+    setFieldErrors({});
     setSaved(false);
 
-    if (fullName.trim().length < 3) {
-      setError('Informe o nome completo.');
-      return;
+    const nextFieldErrors: Record<string, string> = {};
+    const missing: string[] = [];
+
+    if (!fullName.trim()) {
+      nextFieldErrors.fullName = 'Campo obrigatório';
+      missing.push('Nome completo');
+    } else if (fullName.trim().length < 3) {
+      nextFieldErrors.fullName = 'Mínimo 3 caracteres';
     }
-    if (unit.trim().length < 2) {
-      setError('Informe a unidade.');
-      return;
+
+    if (!unit.trim()) {
+      nextFieldErrors.unit = 'Campo obrigatório';
+      missing.push('Unidade');
+    } else if (unit.trim().length < 2) {
+      nextFieldErrors.unit = 'Mínimo 2 caracteres';
     }
-    if (role.trim().length < 2) {
-      setError('Informe a função/cargo.');
-      return;
+
+    if (!role.trim()) {
+      nextFieldErrors.role = 'Campo obrigatório';
+      missing.push('Função / Cargo');
+    } else if (role.trim().length < 2) {
+      nextFieldErrors.role = 'Mínimo 2 caracteres';
     }
-    if (!isValidEmail(email)) {
-      setError('Informe um e-mail válido.');
+
+    if (!email.trim()) {
+      nextFieldErrors.email = 'Campo obrigatório';
+      missing.push('Endereço de e-mail');
+    } else if (!isValidEmail(email)) {
+      nextFieldErrors.email = 'E-mail inválido';
+    }
+
+    if (missing.length > 0 || Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setMissingFields(missing);
+      setError(
+        missing.length > 0
+          ? 'É necessário preencher os seguintes campos obrigatórios:'
+          : 'Verifique os campos destacados em vermelho.'
+      );
+      requestAnimationFrame(() => {
+        alertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
 
@@ -102,11 +161,24 @@ export function ProfileModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="overflow-y-auto p-5 space-y-4">
           {error && (
-            <div className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-sm text-red-800">
+            <div
+              ref={alertRef}
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-300 px-3.5 py-3 text-sm text-red-700"
+            >
               <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <div className="space-y-1.5">
+                <p className="font-semibold text-red-700">{error}</p>
+                {missingFields.length > 0 && (
+                  <ul className="list-disc list-inside space-y-0.5 text-red-600 text-xs sm:text-sm">
+                    {missingFields.map((label) => (
+                      <li key={label}>{label}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           )}
 
@@ -140,73 +212,85 @@ export function ProfileModal({
           </div>
 
           <div>
-            <label
-              htmlFor="prof-name"
-              className="block text-sm font-medium text-slate-700 mb-1"
-            >
-              Nome completo
+            <label htmlFor="prof-name" className={labelClass('fullName')}>
+              Nome completo *
             </label>
             <input
               id="prof-name"
               type="text"
-              required
+              aria-invalid={Boolean(fieldErrors.fullName)}
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+              onChange={(e) => {
+                setFullName(e.target.value);
+                clearFieldError('fullName');
+              }}
+              className={inputClass('fullName')}
             />
+            {fieldErrors.fullName && (
+              <p className="text-xs text-red-600 mt-1">{fieldErrors.fullName}</p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label
-                htmlFor="prof-unit"
-                className="block text-sm font-medium text-slate-700 mb-1"
-              >
-                Unidade
+              <label htmlFor="prof-unit" className={labelClass('unit')}>
+                Unidade *
               </label>
               <input
                 id="prof-unit"
                 type="text"
-                required
+                aria-invalid={Boolean(fieldErrors.unit)}
                 value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                onChange={(e) => {
+                  setUnit(e.target.value);
+                  clearFieldError('unit');
+                }}
+                className={inputClass('unit')}
               />
+              {fieldErrors.unit && (
+                <p className="text-xs text-red-600 mt-1">{fieldErrors.unit}</p>
+              )}
             </div>
 
             <div>
-              <label
-                htmlFor="prof-role"
-                className="block text-sm font-medium text-slate-700 mb-1"
-              >
-                Função / Cargo
+              <label htmlFor="prof-role" className={labelClass('role')}>
+                Função / Cargo *
               </label>
               <input
                 id="prof-role"
                 type="text"
-                required
+                aria-invalid={Boolean(fieldErrors.role)}
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                onChange={(e) => {
+                  setRole(e.target.value);
+                  clearFieldError('role');
+                }}
+                className={inputClass('role')}
               />
+              {fieldErrors.role && (
+                <p className="text-xs text-red-600 mt-1">{fieldErrors.role}</p>
+              )}
             </div>
           </div>
 
           <div>
-            <label
-              htmlFor="prof-email"
-              className="block text-sm font-medium text-slate-700 mb-1"
-            >
-              Endereço de e-mail
+            <label htmlFor="prof-email" className={labelClass('email')}>
+              Endereço de e-mail *
             </label>
             <input
               id="prof-email"
               type="email"
-              required
+              aria-invalid={Boolean(fieldErrors.email)}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+              onChange={(e) => {
+                setEmail(e.target.value);
+                clearFieldError('email');
+              }}
+              className={inputClass('email')}
             />
+            {fieldErrors.email && (
+              <p className="text-xs text-red-600 mt-1">{fieldErrors.email}</p>
+            )}
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">

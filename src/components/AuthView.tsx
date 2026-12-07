@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -25,10 +25,15 @@ interface AuthViewProps {
   onAuthenticated: (collaborator: Collaborator) => void;
 }
 
+type FieldErrors = Record<string, string>;
+
 export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [error, setError] = useState<string | null>(null);
+  const [missingFields, setMissingFields] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [loading, setLoading] = useState(false);
+  const alertRef = useRef<HTMLDivElement | null>(null);
 
   // Login state
   const [loginUsername, setLoginUsername] = useState('');
@@ -50,9 +55,66 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
   const pwdChecks = checkPasswordStrength(password);
   const passwordsMatch = password.length > 0 && password === confirmPassword;
 
+  function clearValidation() {
+    setError(null);
+    setMissingFields([]);
+    setFieldErrors({});
+  }
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function scrollAlertIntoView() {
+    requestAnimationFrame(() => {
+      alertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  function inputClass(field: string, extra = '') {
+    const hasError = Boolean(fieldErrors[field]);
+    return `${extra} rounded-xl border outline-none transition ${
+      hasError
+        ? 'border-red-500 bg-red-50/40 text-red-700 placeholder:text-red-400 focus:border-red-600 focus:ring-2 focus:ring-red-500/20'
+        : 'border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20'
+    }`;
+  }
+
+  function labelClass(field: string) {
+    return `block text-sm font-medium mb-1 ${
+      fieldErrors[field] ? 'text-red-600' : 'text-slate-700'
+    }`;
+  }
+
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
-    setError(null);
+    clearValidation();
+
+    const nextFieldErrors: FieldErrors = {};
+    const missing: string[] = [];
+
+    if (!loginUsername.trim()) {
+      nextFieldErrors.loginUsername = 'Campo obrigatório';
+      missing.push('Usuário');
+    }
+    if (!loginPassword) {
+      nextFieldErrors.loginPassword = 'Campo obrigatório';
+      missing.push('Senha');
+    }
+
+    if (missing.length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setMissingFields(missing);
+      setError('É necessário preencher os campos obrigatórios abaixo:');
+      scrollAlertIntoView();
+      return;
+    }
+
     setLoading(true);
     try {
       const { collaborator } = await api.auth.login({
@@ -62,6 +124,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
       onAuthenticated(collaborator);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível entrar.');
+      scrollAlertIntoView();
     } finally {
       setLoading(false);
     }
@@ -69,44 +132,83 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
 
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
-    setError(null);
+    clearValidation();
 
-    if (fullName.trim().length < 3) {
-      setError('Informe seu nome completo.');
-      return;
+    const nextFieldErrors: FieldErrors = {};
+    const missing: string[] = [];
+
+    if (!fullName.trim()) {
+      nextFieldErrors.fullName = 'Campo obrigatório';
+      missing.push('Nome completo');
+    } else if (fullName.trim().length < 3) {
+      nextFieldErrors.fullName = 'Mínimo 3 caracteres';
     }
-    if (!isValidCpf(cpf)) {
-      setError('CPF inválido. Confira os 11 dígitos.');
-      return;
+
+    if (!onlyDigits(cpf)) {
+      nextFieldErrors.cpf = 'Campo obrigatório';
+      missing.push('CPF');
+    } else if (!isValidCpf(cpf)) {
+      nextFieldErrors.cpf = 'CPF inválido';
     }
-    if (!isValidRegistrationNumber(registrationNumber)) {
-      setError('O número de matrícula deve conter exatamente 6 dígitos numéricos.');
-      return;
+
+    if (!onlyDigits(registrationNumber)) {
+      nextFieldErrors.registrationNumber = 'Campo obrigatório';
+      missing.push('Matrícula (6 dígitos)');
+    } else if (!isValidRegistrationNumber(registrationNumber)) {
+      nextFieldErrors.registrationNumber = 'Deve conter 6 dígitos numéricos';
     }
-    if (unit.trim().length < 2) {
-      setError('Informe a unidade em que atua.');
-      return;
+
+    if (!unit.trim()) {
+      nextFieldErrors.unit = 'Campo obrigatório';
+      missing.push('Unidade em que atua');
+    } else if (unit.trim().length < 2) {
+      nextFieldErrors.unit = 'Mínimo 2 caracteres';
     }
-    if (role.trim().length < 2) {
-      setError('Informe sua função/cargo.');
-      return;
+
+    if (!role.trim()) {
+      nextFieldErrors.role = 'Campo obrigatório';
+      missing.push('Função / Cargo');
+    } else if (role.trim().length < 2) {
+      nextFieldErrors.role = 'Mínimo 2 caracteres';
     }
-    if (!isValidEmail(email)) {
-      setError('Informe um endereço de e-mail válido.');
-      return;
+
+    if (!email.trim()) {
+      nextFieldErrors.email = 'Campo obrigatório';
+      missing.push('Endereço de e-mail');
+    } else if (!isValidEmail(email)) {
+      nextFieldErrors.email = 'E-mail inválido';
     }
-    if (!isValidUsername(username)) {
-      setError(
-        'O usuário deve ter entre 3 e 32 caracteres (letras, números, ponto, hífen ou sublinhado).'
-      );
-      return;
+
+    if (!username.trim()) {
+      nextFieldErrors.username = 'Campo obrigatório';
+      missing.push('Usuário');
+    } else if (!isValidUsername(username)) {
+      nextFieldErrors.username = '3 a 32 caracteres válidos';
     }
-    if (!pwdChecks.isValid) {
-      setError('A senha ainda não atende a todos os requisitos de segurança.');
-      return;
+
+    if (!password) {
+      nextFieldErrors.password = 'Campo obrigatório';
+      missing.push('Senha');
+    } else if (!pwdChecks.isValid) {
+      nextFieldErrors.password = 'Senha fora dos requisitos de segurança';
     }
-    if (!passwordsMatch) {
-      setError('As senhas informadas não coincidem.');
+
+    if (!confirmPassword) {
+      nextFieldErrors.confirmPassword = 'Campo obrigatório';
+      missing.push('Confirmar senha');
+    } else if (!passwordsMatch) {
+      nextFieldErrors.confirmPassword = 'As senhas não coincidem';
+    }
+
+    if (missing.length > 0 || Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setMissingFields(missing);
+      if (missing.length > 0) {
+        setError('É necessário preencher os seguintes campos obrigatórios:');
+      } else {
+        setError('Verifique os campos destacados em vermelho antes de continuar.');
+      }
+      scrollAlertIntoView();
       return;
     }
 
@@ -125,6 +227,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
       onAuthenticated(collaborator);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Erro ao criar cadastro.');
+      scrollAlertIntoView();
     } finally {
       setLoading(false);
     }
@@ -154,7 +257,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               type="button"
               onClick={() => {
                 setMode('login');
-                setError(null);
+                clearValidation();
               }}
               className={`py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
                 mode === 'login'
@@ -168,7 +271,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
               type="button"
               onClick={() => {
                 setMode('register');
-                setError(null);
+                clearValidation();
               }}
               className={`py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
                 mode === 'register'
@@ -183,34 +286,51 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           <div className="p-5 sm:p-7">
             {error && (
               <div
+                ref={alertRef}
                 role="alert"
-                className="mb-5 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-sm text-red-800"
+                className="mb-5 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-300 px-3.5 py-3 text-sm text-red-700"
               >
                 <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                <span>{error}</span>
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-red-700">{error}</p>
+                  {missingFields.length > 0 && (
+                    <ul className="list-disc list-inside space-y-0.5 text-red-600 text-xs sm:text-sm">
+                      {missingFields.map((label) => (
+                        <li key={label}>{label}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
             )}
 
             {mode === 'login' ? (
-              <form onSubmit={handleLogin} className="space-y-4">
+              <form onSubmit={handleLogin} noValidate className="space-y-4">
                 <div>
                   <label
                     htmlFor="login-username"
-                    className="block text-sm font-medium text-slate-700 mb-1.5"
+                    className={labelClass('loginUsername')}
                   >
-                    Usuário
+                    Usuário *
                   </label>
                   <div className="relative">
-                    <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <User
+                      className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${
+                        fieldErrors.loginUsername ? 'text-red-500' : 'text-slate-400'
+                      }`}
+                    />
                     <input
                       id="login-username"
                       type="text"
-                      required
                       autoComplete="username"
+                      aria-invalid={Boolean(fieldErrors.loginUsername)}
                       value={loginUsername}
-                      onChange={(e) => setLoginUsername(e.target.value)}
+                      onChange={(e) => {
+                        setLoginUsername(e.target.value);
+                        clearFieldError('loginUsername');
+                      }}
                       placeholder="Digite seu usuário"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                      className={inputClass('loginUsername', 'w-full pl-10 pr-3.5 py-2.5')}
                     />
                   </div>
                 </div>
@@ -218,21 +338,28 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                 <div>
                   <label
                     htmlFor="login-password"
-                    className="block text-sm font-medium text-slate-700 mb-1.5"
+                    className={labelClass('loginPassword')}
                   >
-                    Senha
+                    Senha *
                   </label>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Lock
+                      className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${
+                        fieldErrors.loginPassword ? 'text-red-500' : 'text-slate-400'
+                      }`}
+                    />
                     <input
                       id="login-password"
                       type={showLoginPassword ? 'text' : 'password'}
-                      required
                       autoComplete="current-password"
+                      aria-invalid={Boolean(fieldErrors.loginPassword)}
                       value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
+                      onChange={(e) => {
+                        setLoginPassword(e.target.value);
+                        clearFieldError('loginPassword');
+                      }}
                       placeholder="Digite sua senha"
-                      className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                      className={inputClass('loginPassword', 'w-full pl-10 pr-11 py-2.5')}
                     />
                     <button
                       type="button"
@@ -264,7 +391,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                     type="button"
                     onClick={() => {
                       setMode('register');
-                      setError(null);
+                      clearValidation();
                     }}
                     className="text-[#0f4c81] font-semibold hover:underline cursor-pointer"
                   >
@@ -273,56 +400,62 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                 </p>
               </form>
             ) : (
-              <form onSubmit={handleRegister} className="space-y-4">
+              <form onSubmit={handleRegister} noValidate className="space-y-4">
                 <div className="space-y-3.5">
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Dados Cadastrais
                   </p>
 
                   <div>
-                    <label
-                      htmlFor="reg-fullname"
-                      className="block text-sm font-medium text-slate-700 mb-1"
-                    >
+                    <label htmlFor="reg-fullname" className={labelClass('fullName')}>
                       Nome completo *
                     </label>
                     <input
                       id="reg-fullname"
                       type="text"
-                      required
                       autoComplete="name"
+                      aria-invalid={Boolean(fieldErrors.fullName)}
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        clearFieldError('fullName');
+                      }}
                       placeholder="Ex.: Maria Aparecida da Silva"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                      className={inputClass('fullName', 'w-full px-3.5 py-2.5')}
                     />
+                    {fieldErrors.fullName && (
+                      <p className="text-xs text-red-600 mt-1">{fieldErrors.fullName}</p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label
-                        htmlFor="reg-cpf"
-                        className="block text-sm font-medium text-slate-700 mb-1"
-                      >
+                      <label htmlFor="reg-cpf" className={labelClass('cpf')}>
                         CPF *
                       </label>
                       <input
                         id="reg-cpf"
                         type="text"
                         inputMode="numeric"
-                        required
                         maxLength={14}
+                        aria-invalid={Boolean(fieldErrors.cpf)}
                         value={cpf}
-                        onChange={(e) => setCpf(formatCpf(e.target.value))}
+                        onChange={(e) => {
+                          setCpf(formatCpf(e.target.value));
+                          clearFieldError('cpf');
+                        }}
                         placeholder="000.000.000-00"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                        className={inputClass('cpf', 'w-full px-3.5 py-2.5')}
                       />
+                      {fieldErrors.cpf && (
+                        <p className="text-xs text-red-600 mt-1">{fieldErrors.cpf}</p>
+                      )}
                     </div>
 
                     <div>
                       <label
                         htmlFor="reg-matricula"
-                        className="block text-sm font-medium text-slate-700 mb-1"
+                        className={labelClass('registrationNumber')}
                       >
                         Matrícula (6 dígitos) *
                       </label>
@@ -330,73 +463,91 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                         id="reg-matricula"
                         type="text"
                         inputMode="numeric"
-                        required
                         maxLength={6}
+                        aria-invalid={Boolean(fieldErrors.registrationNumber)}
                         value={registrationNumber}
-                        onChange={(e) =>
-                          setRegistrationNumber(onlyDigits(e.target.value).slice(0, 6))
-                        }
+                        onChange={(e) => {
+                          setRegistrationNumber(onlyDigits(e.target.value).slice(0, 6));
+                          clearFieldError('registrationNumber');
+                        }}
                         placeholder="000000"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition font-mono tracking-wider"
+                        className={inputClass(
+                          'registrationNumber',
+                          'w-full px-3.5 py-2.5 font-mono tracking-wider'
+                        )}
                       />
+                      {fieldErrors.registrationNumber && (
+                        <p className="text-xs text-red-600 mt-1">
+                          {fieldErrors.registrationNumber}
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label
-                        htmlFor="reg-unit"
-                        className="block text-sm font-medium text-slate-700 mb-1"
-                      >
+                      <label htmlFor="reg-unit" className={labelClass('unit')}>
                         Unidade em que atua *
                       </label>
                       <input
                         id="reg-unit"
                         type="text"
-                        required
+                        aria-invalid={Boolean(fieldErrors.unit)}
                         value={unit}
-                        onChange={(e) => setUnit(e.target.value)}
+                        onChange={(e) => {
+                          setUnit(e.target.value);
+                          clearFieldError('unit');
+                        }}
                         placeholder="Ex.: Matriz - Centro"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                        className={inputClass('unit', 'w-full px-3.5 py-2.5')}
                       />
+                      {fieldErrors.unit && (
+                        <p className="text-xs text-red-600 mt-1">{fieldErrors.unit}</p>
+                      )}
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="reg-role"
-                        className="block text-sm font-medium text-slate-700 mb-1"
-                      >
+                      <label htmlFor="reg-role" className={labelClass('role')}>
                         Função / Cargo *
                       </label>
                       <input
                         id="reg-role"
                         type="text"
-                        required
+                        aria-invalid={Boolean(fieldErrors.role)}
                         value={role}
-                        onChange={(e) => setRole(e.target.value)}
+                        onChange={(e) => {
+                          setRole(e.target.value);
+                          clearFieldError('role');
+                        }}
                         placeholder="Ex.: Analista Administrativo"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                        className={inputClass('role', 'w-full px-3.5 py-2.5')}
                       />
+                      {fieldErrors.role && (
+                        <p className="text-xs text-red-600 mt-1">{fieldErrors.role}</p>
+                      )}
                     </div>
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="reg-email"
-                      className="block text-sm font-medium text-slate-700 mb-1"
-                    >
+                    <label htmlFor="reg-email" className={labelClass('email')}>
                       Endereço de e-mail *
                     </label>
                     <input
                       id="reg-email"
                       type="email"
-                      required
                       autoComplete="email"
+                      aria-invalid={Boolean(fieldErrors.email)}
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        clearFieldError('email');
+                      }}
                       placeholder="colaborador@empresa.com.br"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                      className={inputClass('email', 'w-full px-3.5 py-2.5')}
                     />
+                    {fieldErrors.email && (
+                      <p className="text-xs text-red-600 mt-1">{fieldErrors.email}</p>
+                    )}
                   </div>
                 </div>
 
@@ -406,41 +557,44 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                   </p>
 
                   <div>
-                    <label
-                      htmlFor="reg-username"
-                      className="block text-sm font-medium text-slate-700 mb-1"
-                    >
+                    <label htmlFor="reg-username" className={labelClass('username')}>
                       Usuário *
                     </label>
                     <input
                       id="reg-username"
                       type="text"
-                      required
                       autoComplete="username"
+                      aria-invalid={Boolean(fieldErrors.username)}
                       value={username}
-                      onChange={(e) => setUsername(e.target.value.replace(/\s/g, ''))}
+                      onChange={(e) => {
+                        setUsername(e.target.value.replace(/\s/g, ''));
+                        clearFieldError('username');
+                      }}
                       placeholder="Ex.: maria.silva"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                      className={inputClass('username', 'w-full px-3.5 py-2.5')}
                     />
+                    {fieldErrors.username && (
+                      <p className="text-xs text-red-600 mt-1">{fieldErrors.username}</p>
+                    )}
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="reg-password"
-                      className="block text-sm font-medium text-slate-700 mb-1"
-                    >
+                    <label htmlFor="reg-password" className={labelClass('password')}>
                       Senha *
                     </label>
                     <div className="relative">
                       <input
                         id="reg-password"
                         type={showPassword ? 'text' : 'password'}
-                        required
                         autoComplete="new-password"
+                        aria-invalid={Boolean(fieldErrors.password)}
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          clearFieldError('password');
+                        }}
                         placeholder="Crie uma senha forte"
-                        className="w-full pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                        className={inputClass('password', 'w-full pl-3.5 pr-11 py-2.5')}
                       />
                       <button
                         type="button"
@@ -455,6 +609,9 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                         )}
                       </button>
                     </div>
+                    {fieldErrors.password && (
+                      <p className="text-xs text-red-600 mt-1">{fieldErrors.password}</p>
+                    )}
 
                     {/* Password checklist */}
                     <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-xs">
@@ -472,22 +629,28 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                   <div>
                     <label
                       htmlFor="reg-confirm-password"
-                      className="block text-sm font-medium text-slate-700 mb-1"
+                      className={labelClass('confirmPassword')}
                     >
                       Confirmar senha *
                     </label>
                     <input
                       id="reg-confirm-password"
                       type={showPassword ? 'text' : 'password'}
-                      required
                       autoComplete="new-password"
+                      aria-invalid={Boolean(fieldErrors.confirmPassword)}
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        clearFieldError('confirmPassword');
+                      }}
                       placeholder="Repita a senha"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-[#0f4c81]/20 outline-none transition"
+                      className={inputClass('confirmPassword', 'w-full px-3.5 py-2.5')}
                     />
-                    {confirmPassword.length > 0 && !passwordsMatch && (
-                      <p className="text-xs text-red-600 mt-1">As senhas não coincidem.</p>
+                    {(fieldErrors.confirmPassword ||
+                      (confirmPassword.length > 0 && !passwordsMatch)) && (
+                      <p className="text-xs text-red-600 mt-1">
+                        {fieldErrors.confirmPassword ?? 'As senhas não coincidem.'}
+                      </p>
                     )}
                   </div>
                 </div>
